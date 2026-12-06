@@ -1,0 +1,480 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(id) {
+      return id is string && id.size() >= 5 && id.size() <= 120 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'shoxruzzaripov2@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwner() || (
+        isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/adminsByEmail/$(request.auth.token.email.lower()))
+      );
+    }
+
+    function isBannedAccount() {
+      return !isOwner() && isSignedIn() && (
+        exists(/databases/$(database)/documents/bannedAccounts/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true &&
+          exists(/databases/$(database)/documents/bannedAccountsByEmail/$(request.auth.token.email.lower())))
+      );
+    }
+
+    function isBannedIpKey(ipKey) {
+      return ipKey is string &&
+        ipKey.size() >= 1 &&
+        ipKey.size() <= 80 &&
+        exists(/databases/$(database)/documents/bannedIps/$(ipKey));
+    }
+
+    function isValidCake(data) {
+      return data.keys().hasAll([
+        'slug', 'category', 'priceUzs', 'weightGrams', 'imageUrl', 'available',
+        'titleEn', 'titleRu', 'titleUz', 'descEn', 'descRu', 'descUz',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'slug', 'category', 'priceUzs', 'weightGrams', 'imageUrl', 'available',
+        'titleEn', 'titleRu', 'titleUz', 'descEn', 'descRu', 'descUz',
+        'createdAt', 'updatedAt'
+      ])
+      && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9-]+$')
+      && data.category in ['classic', 'signature', 'chocolate', 'fruit']
+      && data.priceUzs is number && data.priceUzs > 0 && data.priceUzs <= 100000000
+      && data.weightGrams is number && data.weightGrams >= 100 && data.weightGrams <= 50000
+      && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 300
+      && data.available is bool
+      && data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 100
+      && data.titleRu is string && data.titleRu.size() >= 2 && data.titleRu.size() <= 100
+      && data.titleUz is string && data.titleUz.size() >= 2 && data.titleUz.size() <= 100
+      && data.descEn is string && data.descEn.size() >= 2 && data.descEn.size() <= 400
+      && data.descRu is string && data.descRu.size() >= 2 && data.descRu.size() <= 400
+      && data.descUz is string && data.descUz.size() >= 2 && data.descUz.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'customerName', 'phone', 'country', 'city', 'district', 'address',
+        'canPickupFromStore', 'pickupDate', 'pickupTime', 'fulfillmentType',
+        'paymentMethod', 'deliveryFeeUzs', 'notes', 'items', 'totalUzs',
+        'language', 'status', 'customerUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'customerName', 'phone', 'country', 'city', 'district', 'address',
+        'canPickupFromStore', 'pickupDate', 'pickupTime', 'fulfillmentType',
+        'paymentMethod', 'deliveryFeeUzs', 'notes', 'items', 'totalUzs',
+        'language', 'status', 'customerUid', 'customerEmail', 'clientIp',
+        'clientIpKey', 'cancelReason', 'cancelledBy', 'createdAt', 'updatedAt'
+      ])
+      && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80
+      && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 24 && data.phone.matches('^\\+998[0-9\\s\\-()]{7,18}$')
+      && data.country == 'Uzbekistan'
+      && data.city == 'Samarkand'
+      && data.district is string && data.district.size() >= 2 && data.district.size() <= 60
+      && data.address is string && data.address.size() >= 4 && data.address.size() <= 200
+      && data.canPickupFromStore is bool
+      && data.fulfillmentType in ['pickup', 'local_delivery', 'uzum_tezkor']
+      && (
+        data.district == 'Pastdargom tumani' ||
+        data.fulfillmentType == 'uzum_tezkor' ||
+        data.canPickupFromStore == true
+      )
+      && data.paymentMethod in ['cash', 'card']
+      && data.deliveryFeeUzs is number && data.deliveryFeeUzs >= 0 && data.deliveryFeeUzs <= 500000
+      && data.pickupDate is string && data.pickupDate.size() == 10 && data.pickupDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.pickupTime is string && data.pickupTime.size() >= 4 && data.pickupTime.size() <= 10
+      && data.notes is string && data.notes.size() <= 300
+      && data.items is list && data.items.size() >= 1 && data.items.size() <= 20
+      && data.items[0] is map
+      && data.items[0].keys().hasAll(['cakeId', 'name', 'priceUzs', 'quantity'])
+      && data.items[0].keys().hasOnly(['cakeId', 'name', 'priceUzs', 'quantity'])
+      && data.items[0].cakeId is string && data.items[0].cakeId.size() >= 1 && data.items[0].cakeId.size() <= 128
+      && data.items[0].name is string && data.items[0].name.size() >= 1 && data.items[0].name.size() <= 100
+      && data.items[0].priceUzs is number && data.items[0].priceUzs > 0
+      && data.items[0].quantity is int && data.items[0].quantity >= 1 && data.items[0].quantity <= 50
+      && data.totalUzs is number && data.totalUzs > 0 && data.totalUzs <= 500000000
+      && data.language in ['en', 'ru', 'uz']
+      && data.status in ['new', 'preparing', 'out_for_delivery', 'ready', 'delivered', 'cancelled']
+      && data.customerUid is string && data.customerUid.size() <= 128
+      && (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 120))
+      && (!('clientIp' in data) || (data.clientIp is string && data.clientIp.size() <= 64))
+      && (!('clientIpKey' in data) || (data.clientIpKey is string && data.clientIpKey.size() <= 80))
+      && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 300))
+      && (!('cancelledBy' in data) || data.cancelledBy in ['customer', 'admin'])
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminOrderStatusUpdate(data, prev) {
+      return data.status in ['new', 'preparing', 'out_for_delivery', 'ready', 'delivered', 'cancelled']
+        && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+        && data.updatedAt == request.time
+        && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 300))
+        && (!('cancelledBy' in data) || data.cancelledBy in ['customer', 'admin'])
+        && data.diff(prev).affectedKeys().hasOnly(['status', 'updatedAt', 'cancelReason', 'cancelledBy']);
+    }
+
+    function isValidCustomerCancelUpdate(data, prev) {
+      return prev.status in ['new', 'preparing', 'out_for_delivery', 'ready']
+        && data.status == 'cancelled'
+        && data.cancelledBy == 'customer'
+        && data.cancelReason is string
+        && data.cancelReason.size() >= 3
+        && data.cancelReason.size() <= 300
+        && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+        && data.updatedAt == request.time
+        && data.diff(prev).affectedKeys().hasOnly(['status', 'cancelReason', 'cancelledBy', 'updatedAt']);
+    }
+
+    function isValidRecentDelivery(data) {
+      return data.keys().hasAll([
+        'customerInitial', 'cakeSummary', 'district', 'fulfillmentType',
+        'paymentMethod', 'deliveredDate', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'customerInitial', 'cakeSummary', 'district', 'fulfillmentType',
+        'paymentMethod', 'deliveredDate', 'createdAt'
+      ])
+      && data.customerInitial is string && data.customerInitial.size() >= 1 && data.customerInitial.size() <= 40
+      && data.cakeSummary is string && data.cakeSummary.size() >= 2 && data.cakeSummary.size() <= 160
+      && data.district is string && data.district.size() >= 2 && data.district.size() <= 60
+      && data.fulfillmentType in ['pickup', 'local_delivery', 'uzum_tezkor']
+      && data.paymentMethod in ['cash', 'card']
+      && data.deliveredDate is string && data.deliveredDate.size() >= 4 && data.deliveredDate.size() <= 20
+      && data.createdAt is timestamp;
+    }
+
+    function isValidAdminEntry(data) {
+      return data.keys().hasAll(['name', 'phone', 'email', 'role', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['name', 'phone', 'email', 'role', 'createdAt', 'updatedAt'])
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+      && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+      && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+      && data.role == 'admin'
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'name', 'phone', 'email', 'district', 'address',
+        'phoneVerified', 'emailVerified', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'name', 'phone', 'email', 'district', 'address',
+        'phoneVerified', 'emailVerified', 'lastIp', 'lastIpKey',
+        'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+      && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 24
+      && data.email is string && data.email.size() <= 120
+      && data.district is string && data.district.size() <= 60
+      && data.address is string && data.address.size() <= 200
+      && data.phoneVerified is bool
+      && data.emailVerified is bool
+      && (!('lastIp' in data) || (data.lastIp is string && data.lastIp.size() <= 64))
+      && (!('lastIpKey' in data) || (data.lastIpKey is string && data.lastIpKey.size() <= 80))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerWarning(data) {
+      return data.keys().hasAll([
+        'customerUid', 'customerEmail', 'customerName', 'ipAddress', 'ipKey',
+        'reason', 'source', 'acknowledged', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'customerUid', 'customerEmail', 'customerName', 'ipAddress', 'ipKey',
+        'reason', 'source', 'acknowledged', 'createdAt', 'updatedAt'
+      ])
+      && data.customerUid is string && data.customerUid.size() <= 128
+      && data.customerEmail is string && data.customerEmail.size() <= 120
+      && data.customerName is string && data.customerName.size() <= 80
+      && data.ipAddress is string && data.ipAddress.size() <= 64
+      && data.ipKey is string && data.ipKey.size() <= 80
+      && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300
+      && data.source in ['owner', 'auto']
+      && data.acknowledged is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBannedAccount(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'customerName', 'ipAddress', 'reason', 'bannedBy',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'email', 'customerName', 'ipAddress', 'reason', 'bannedBy',
+        'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid.size() <= 128
+      && data.email is string && data.email.size() <= 120
+      && data.customerName is string && data.customerName.size() <= 80
+      && data.ipAddress is string && data.ipAddress.size() <= 64
+      && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 300
+      && data.bannedBy is string && data.bannedBy.size() >= 3 && data.bannedBy.size() <= 120
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBannedIp(data) {
+      return data.keys().hasAll([
+        'ipKey', 'ipAddress', 'customerName', 'customerEmail', 'reason',
+        'bannedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ipKey', 'ipAddress', 'customerName', 'customerEmail', 'reason',
+        'bannedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.ipKey is string && data.ipKey.size() >= 1 && data.ipKey.size() <= 80
+      && data.ipAddress is string && data.ipAddress.size() >= 2 && data.ipAddress.size() <= 64
+      && data.customerName is string && data.customerName.size() <= 80
+      && data.customerEmail is string && data.customerEmail.size() <= 120
+      && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 300
+      && data.bannedBy is string && data.bannedBy.size() >= 3 && data.bannedBy.size() <= 120
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll(['deliveryEnabled', 'updatedBy', 'updatedAt'])
+      && data.keys().hasOnly(['deliveryEnabled', 'updatedBy', 'updatedAt'])
+      && data.deliveryEnabled is bool
+      && data.updatedBy is string && data.updatedBy.size() <= 120
+      && data.updatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /cakes/{cakeId} {
+      allow get: if isValidId(cakeId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(cakeId)
+        && isValidCake(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(cakeId)
+        && isValidCake(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'category', 'priceUzs', 'weightGrams', 'imageUrl', 'available',
+          'titleEn', 'titleRu', 'titleUz', 'descEn', 'descRu', 'descUz', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(cakeId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().customerUid != '' && existing().customerUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.customerUid != '' && resource.data.customerUid == request.auth.uid
+      );
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && !isBannedAccount()
+        && (!('clientIpKey' in incoming()) || incoming().clientIpKey == '' || !isBannedIpKey(incoming().clientIpKey))
+        && (
+          incoming().fulfillmentType == 'pickup' ||
+          !exists(/databases/$(database)/documents/storeSettings/general) ||
+          get(/databases/$(database)/documents/storeSettings/general).data.deliveryEnabled == true
+        )
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (!isSignedIn() && incoming().customerUid == '') ||
+          (isSignedIn() && incoming().customerUid == request.auth.uid)
+        );
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && (
+          (isAdmin() && isValidAdminOrderStatusUpdate(incoming(), existing())) ||
+          (!isBannedAccount()
+            && existing().customerUid != ''
+            && existing().customerUid == request.auth.uid
+            && isValidCustomerCancelUpdate(incoming(), existing()))
+        );
+      allow delete: if isSignedIn() && isValidId(orderId) && isAdmin();
+    }
+
+    match /recentDeliveries/{deliveryId} {
+      allow get: if isValidId(deliveryId);
+      allow list: if true;
+      allow create, update: if isSignedIn()
+        && isValidId(deliveryId)
+        && isValidRecentDelivery(incoming())
+        && isAdmin()
+        && incoming().createdAt == request.time;
+      allow delete: if isSignedIn() && isValidId(deliveryId) && isAdmin();
+    }
+
+    match /adminsByEmail/{adminEmail} {
+      allow get: if isSignedIn() && isValidEmailKey(adminEmail) && (
+        isOwner() ||
+        (request.auth.token.email_verified == true && request.auth.token.email.lower() == adminEmail)
+      );
+      allow list: if isAdmin();
+      allow create: if isOwner()
+        && isValidEmailKey(adminEmail)
+        && isValidAdminEntry(incoming())
+        && incoming().email.lower() == adminEmail
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner()
+        && isValidEmailKey(adminEmail)
+        && isValidAdminEntry(incoming())
+        && incoming().email.lower() == adminEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']);
+      allow delete: if isOwner() && isValidEmailKey(adminEmail);
+    }
+
+    match /userProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && !isBannedAccount()
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && !isBannedAccount()
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'phone', 'email', 'district', 'address',
+          'phoneVerified', 'emailVerified', 'lastIp', 'lastIpKey', 'updatedAt'
+        ]);
+      allow delete: if isOwner() && isValidId(userId);
+    }
+
+    match /customerWarnings/{warningId} {
+      allow get: if isValidId(warningId) && (
+        isOwner() ||
+        (isSignedIn() && request.auth.uid != '' && existing().customerUid == request.auth.uid) ||
+        (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() != '' && existing().customerEmail == request.auth.token.email.lower())
+      );
+      allow list: if isOwner() || (
+        isSignedIn() && (
+          (request.auth.uid != '' && resource.data.customerUid == request.auth.uid) ||
+          (request.auth.token.email_verified == true && request.auth.token.email.lower() != '' && resource.data.customerEmail == request.auth.token.email.lower())
+        )
+      );
+      allow create: if isOwner()
+        && isValidId(warningId)
+        && isValidCustomerWarning(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(warningId)
+        && isValidCustomerWarning(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner() ||
+          (isSignedIn()
+            && (
+              (request.auth.uid != '' && existing().customerUid == request.auth.uid) ||
+              (request.auth.token.email_verified == true && request.auth.token.email.lower() != '' && existing().customerEmail == request.auth.token.email.lower())
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged', 'updatedAt']))
+        );
+      allow delete: if isOwner() && isValidId(warningId);
+    }
+
+    match /bannedAccounts/{userId} {
+      allow get: if isValidId(userId) && (isOwner() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && isValidId(userId)
+        && isValidBannedAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner() && isValidId(userId);
+    }
+
+    match /bannedAccountsByEmail/{emailKey} {
+      allow get: if isValidEmailKey(emailKey) && (
+        isOwner() ||
+        (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == emailKey)
+      );
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && isValidEmailKey(emailKey)
+        && isValidBannedAccount(incoming())
+        && incoming().email.lower() == emailKey
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner() && isValidEmailKey(emailKey);
+    }
+
+    match /bannedIps/{ipKey} {
+      allow get: if isValidId(ipKey);
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && isValidId(ipKey)
+        && isValidBannedIp(incoming())
+        && incoming().ipKey == ipKey
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner() && isValidId(ipKey);
+    }
+
+    match /storeSettings/{settingId} {
+      allow get: if settingId == 'general';
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && settingId == 'general'
+        && isAdmin()
+        && isValidStoreSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
